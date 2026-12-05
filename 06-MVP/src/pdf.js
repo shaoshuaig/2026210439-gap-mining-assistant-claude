@@ -41,7 +41,7 @@ async function parsePdf(buffer) {
     const cjk = pages.join('').match(/[㐀-鿿]/g);
     const lang = cjk && cjk.length > chars * 0.1 ? 'zh' : 'en';
     if (avg < MIN_AVG_CHARS) {
-      return { ok: false, reason: '没有文字层（可能是扫描版），本工具不做文字识别', pages, numPages: doc.numPages, chars, lang };
+      return { ok: false, noText: true, reason: '没有文字层（可能是扫描版），默认不做文字识别（OCR），已跳过', pages, numPages: doc.numPages, chars, lang };
     }
     return { ok: true, reason: '', pages, numPages: doc.numPages, chars, lang };
   } catch (e) {

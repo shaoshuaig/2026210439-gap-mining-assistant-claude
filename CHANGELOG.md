@@ -7,14 +7,16 @@
 （示例）PRD.md    v0.1    2026-11-28    —
 01-需求确认清单.md    v0.3    2026-11-29    versions/01-需求确认清单_v0.2_1129.md
 02-产品形态说明书.md    v0.2    2026-11-29    versions/02-产品形态说明书_v0.1_1129.md
-06-开发计划.md    v0.4    2026-11-29    versions/06-开发计划_v0.3_1129.md
-06-MVP/（目录）    v0.2    2026-11-29    versions/06-MVP_*_v0.1_1129.*（8 个改动文件的快照）
+06-开发计划.md    v0.7    2026-12-05    versions/06-开发计划_v0.6_1205.md
+06-MVP/（目录）    v0.7    2026-12-05    versions/06-MVP_*_v0.6_1205.*
 AI使用报告.md    v0.1    2026-11-29    —（新建，无上一版）
 03-竞品分析报告.md    v0.1    2026-11-29    —（新建，无上一版）
 04-PRD.md    v0.3    2026-11-29    versions/04-PRD_v0.2_1129.md
 05-原型/prototype.html    v0.3    2026-12-05    versions/prototype_v0.2_1205.html
 05-原型/问题记录表.md    v0.4    2026-12-05    versions/问题记录表_v0.3_1205.md
-CHANGELOG.md    v0.17    2026-12-05    versions/CHANGELOG_v0.16_1205.md
+tests/report.md    v0.5    2026-12-05    versions/report_v0.4_1205.md
+tests/验收清单.md    v0.1    2026-12-05    —（新建）
+CHANGELOG.md    v0.19    2026-12-05    versions/CHANGELOG_v0.18_1205.md
 变更记录格式
 v<号> — YYYY-MM-DD HH:MM
 变更文件：
@@ -208,3 +210,21 @@ v0.3（prototype.html）、v0.4（问题记录表.md）、v0.17（CHANGELOG.md�
 变更原因：用户「这个跟这次作业没关系 你完善下，还有readme 按照你的版本提交就好」
 对应 dialog.md 记录：[2026-12-05 12:44] — | 范围变更 | Claude 版纯化
 回滚方法：从 versions/ 复制 prototype_v0.2_1205.html、问题记录表_v0.3_1205.md 回 05-原型/，去掉版本与日期后缀
+
+v0.3~v0.6（06-MVP/）、v0.5~v0.6（06-开发计划.md）、v0.4（tests/report.md）、v0.18（CHANGELOG.md）— 2026-12-05 13:34
+变更文件：06-MVP 多个文件（各版改动前的快照：versions/06-MVP_*_v0.2_1129.*、*_v0.3_1205.*、*_v0.4_1205.*、*_v0.5a_1205.*、*_v0.5_1205.*）；06-开发计划.md；tests/report.md（由 Test 追加 v0.3/v0.4 测试结果）
+变更原因：v0.3 实现 AC-26~32；v0.4 公网模式 AC-33~37；v0.5 访客自填 key、https 与内网地址拦截；v0.6 修复 B-24（60 篇上限）和 S1（key 片段泄露）
+对应 dialog.md 记录：2026-12-05 各条 Dev、Test 记录
+回滚方法：从 versions/ 复制对应版本快照回 06-MVP 相应路径并去掉后缀（文件名中的下划线还原为 /）
+
+tests/report.md v0.5 — 2026-12-05 14:01
+变更文件：tests/report.md（Test 追加「v0.6 复测」）
+变更原因：复测 B-24、S1、AC-33
+对应 dialog.md 记录：Test 的 v0.6 测试与验收结论
+回滚方法：从 versions/ 复制 report_v0.4_1205.md 回 tests/，去掉后缀
+
+v0.7（06-MVP/、06-开发计划.md）、v0.1（tests/验收清单.md）、v0.19（CHANGELOG.md）— 2026-12-05 23:04
+变更文件：06-MVP 多个文件（OCR 改为可选，AC-38；README 修订）；06-开发计划.md（第 5D 节）；tests/验收清单.md（新建，Accept 签发后原样存档）
+变更原因：用户裁定「撤掉 OCR，保留接口，前端提示很慢」；证据链需要存档验收清单
+对应 dialog.md 记录：2026-12-05 23:04 前后的范围变更、Dev 发布、Accept 结论
+回滚方法：从 versions/ 复制 06-MVP_*_v0.6_1205.*、06-开发计划_v0.6_1205.md、CHANGELOG_v0.18_1205.md 回原位置，去掉后缀

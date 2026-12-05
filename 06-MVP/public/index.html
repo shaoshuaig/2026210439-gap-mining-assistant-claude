@@ -22,7 +22,7 @@
     <!-- 上传页 -->
     <section id="view-upload" class="view">
       <h1>上传文献</h1>
-      <p class="hint">一个任务可以分析整包中英文 PDF（单个不超过 30MB），可以直接上传 zip 压缩包（不超过 300MB），也可以分多次追加；超过 10 篇时自动每 10 篇一批抽取，最后合并做一次跨篇综合。扫描页会先在本机自动 OCR。工具会逐篇抽取证据、找出研究缺口，并给出 3–5 个候选选题，每条证据都能点回 PDF 原句。</p>
+      <p class="hint">一个任务可以分析整包中英文 PDF（单个不超过 30MB），可以直接上传 zip 压缩包（不超过 300MB），也可以分多次追加；超过 10 篇时自动每 10 篇一批抽取，最后合并做一次跨篇综合。没有文字层的扫描版默认标为「无法解析」并跳过。工具会逐篇抽取证据、找出研究缺口，并给出 3–5 个候选选题，每条证据都能点回 PDF 原句。</p>
       <div id="dropzone" class="dropzone" tabindex="0">
         <p>把 PDF 或 zip 拖到这里，或 <label class="link">点击选择文件<input id="file-input" type="file" accept="application/pdf,.pdf,application/zip,.zip" multiple hidden></label></p>
         <p class="muted">整包上传，一次开始</p>
@@ -37,6 +37,7 @@
         <tbody></tbody>
       </table>
       <div id="estimate-box" class="estimate hidden"></div>
+      <label id="ocr-option" class="hidden"><input type="checkbox" id="ocr-check"> 对扫描版 PDF 启用 OCR（很慢：每篇可能需要数分钟）</label>
       <div class="row"><button id="btn-start" class="primary" disabled>开始分析</button></div>
     </section>
 
@@ -88,8 +89,9 @@
     <!-- 设置页 -->
     <section id="view-settings" class="view hidden">
       <h1>设置</h1>
-      <p class="hint">API key 只保存在本机（06-MVP/data/settings.json），不会上传到别处，也不会写进导出文件。</p>
-      <p class="hint">同学使用时，须使用自己的 API key，并自行确认是否接受所用的中转站（代理地址）。</p>
+      <p id="public-notice" class="hint hidden">默认使用作者提供的模型服务；也可以填写你自己的 key，只保存在你的浏览器中。若修改了服务商或 API 地址，必须同时填写你自己的 key。</p>
+      <p class="hint local-only">API key 只保存在本机（06-MVP/data/settings.json），不会上传到别处，也不会写进导出文件。</p>
+      <p class="hint local-only">同学使用时，须使用自己的 API key，并自行确认是否接受所用的中转站（代理地址）。</p>
       <form id="settings-form" class="form" autocomplete="off">
         <label>模型服务商
           <select name="provider">

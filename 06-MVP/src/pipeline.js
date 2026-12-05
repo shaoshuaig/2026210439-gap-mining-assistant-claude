@@ -15,18 +15,23 @@ const CHUNK_SIZE = 10; // 每批 10 篇自动分批抽取
 const MAX_SIZE = 30 * 1024 * 1024;
 const CONCURRENCY = 4;
 const UPLOAD_DIR = path.join(settingsStore.DATA_DIR, 'uploads');
+// OCR 可选（AC-38）：只有服务器设置 OCR_ENABLED=1 且运行在 macOS 上才可用，默认关闭
+const OCR_AVAILABLE = process.env.OCR_ENABLED === '1' && process.platform === 'darwin';
 
 const batches = new Map();
 
 const STATUS_TEXT = {
   ready: '待开始', unparseable: '无法解析（已跳过）', queued: '排队', parsing: '解析中',
-  extracting: '抽取中', done: '完成', failed: '失败', duplicate: '重复，已跳过'
+  extracting: '抽取中', done: '完成', failed: '失败', duplicate: '重复，已跳过', ocr: 'OCR 识别中（较慢）'
 };
+const STATUS_OCR_TIMEOUT = '无法解析（OCR 超时）';
 const MSG_NO_DOCS = '没有可分析的文献';
-const UPLOAD_MAX_AGE_MS = 7 * 24 * 3600 * 1000; // 启动时清理超过 7 天的上传文件（AC-32）
+const UPLOAD_MAX_AGE = 7 * 24 * 3600 * 1000; // 启动时清理超过 7 天的上传文件（AC-32）
+const PUBLIC_MAX_FILES = 60; // 公网模式下单任务最多 60 篇（AC-35）
+const MSG_TOO_MANY = '本次最多 60 篇';
 
 function newBatch() {
-  const id = crypto.randomBytes(6).toString('hex');
+  const id = crypto.randomBytes(16).toString('hex'); // 128 位随机值，不可猜测（AC-36）
   const b = {
     id, createdAt: Date.now(), files: [], stage: 'upload', // upload | running | synthesizing | done
     usage: { input: 0, output: 0, cost: 0 }, estimate: null, results: null, synthError: '',
@@ -72,23 +77,8 @@ async function addFile(b, { name, buffer, srcPath, size }) {
     fs.writeFileSync(f.path, buf);
   }
   f.parse = await parsePdf(buf);
-  if (f.parse.pages.some(page => page.replace(/\s/g, '').length < 50)) {
-    const dir = path.join(UPLOAD_DIR, b.id);
-    fs.mkdirSync(dir, { recursive: true });
-    const searchable = path.join(dir, id + '.ocr.pdf');
-    try {
-      if (await recognize(f.path, searchable)) {
-        const parsed = await parsePdf(await fs.promises.readFile(searchable));
-        if (parsed.chars > f.parse.chars && parsed.numPages === f.parse.numPages) {
-          f.path = searchable;
-          f.parse = parsed;
-        }
-      }
-      if (!f.parse.ok) f.parse.reason = 'OCR 后仍未取得足够正文';
-    } catch (err) {
-      if (!f.parse.ok) f.parse.reason = err.message;
-    }
-  }
+  // 上传时不做 OCR（AC-05、AC-38）：没有文字层的文献标为「无法解析」；只有用户开启 OCR 后，才在「开始分析」后的任务内识别
+  f.noText = !!f.parse.noText;
   if (!f.parse.ok) { f.status = 'unparseable'; f.error = f.parse.reason; }
   else f.index = indexDoc(f.parse.pages);
   b.files.push(f);
@@ -96,11 +86,18 @@ async function addFile(b, { name, buffer, srcPath, size }) {
   return f;
 }
 
+// 本任务使用的模型配置：公网模式下为 b.llm（作者或访客配置，只在内存中，任务结束即清除，AC-33）；
+// 本机模式下 b.llm 为空，沿用当前设置
+function cfgOf(b) { return b.llm || llm.activeConfig(); }
+function keysOf(b) { return [b.llm && b.llm.apiKey]; }
+
 function validFiles(b) { return b.files.filter((f) => f.parse && f.parse.ok); }
+// 开启 OCR 时可识别的文献：没有文字层、尚未识别（AC-38 ③）
+function ocrFiles(b) { return OCR_AVAILABLE ? b.files.filter((f) => f.noText && f.status === 'unparseable' && !f.ocrDone) : []; }
 
 // 预估费用（清单 C2）：抽取按抽取模型、综合按综合模型分别计价（AC-25）
 function estimate(b) {
-  const cfg = llm.activeConfig();
+  const cfg = cfgOf(b);
   const extractModel = cfg.extractModel;
   const synthModel = cfg.synthModel;
   let exIn = 0; let exOut = 0;
@@ -122,8 +119,10 @@ function estimate(b) {
   }
   const input = exIn + syIn;
   const output = exOut + syOut;
-  const cost = Math.round((pricing.costCNY(extractModel, exIn, exOut) + pricing.costCNY(synthModel, syIn, syOut)) * 100) / 100;
-  return { model: synthModel, extractModel, synthModel, input, output, cost };
+  const extractCost = pricing.costCNY(extractModel, exIn, exOut);
+  const synthCost = pricing.costCNY(synthModel, syIn, syOut);
+  const cost = Math.round((extractCost + synthCost) * 100) / 100;
+  return { model: synthModel, extractModel, synthModel, input, output, cost, extractCost, synthCost };
 }
 
 function addUsage(b, usage, model) {
@@ -155,7 +154,7 @@ async function extractOne(b, f) {
     const r = await llm.callJSON({
       kind: 'extract', system: prompts.EXTRACT_SYSTEM, user, validate: validateExtract,
       mockInput: { doc, batchId: b.id, user }
-    }, (u, m) => addUsage(b, u, m));
+    }, (u, m) => addUsage(b, u, m), b.llm || undefined);
     // 原句校验：只保留能在原文中找到的原句，页码以实际位置为准
     const card = { topics: [], fields: {} };
     let dropped = 0; let kept = 0;
@@ -177,8 +176,37 @@ async function extractOne(b, f) {
     f.status = 'done';
   } catch (e) {
     f.status = 'failed';
-    f.error = settingsStore.scrub(e && e.message ? e.message : String(e));
+    f.error = settingsStore.scrub(e && e.message ? e.message : String(e), null, keysOf(b));
   }
+}
+
+// 在任务内对单篇做 OCR（AC-38 ④）：单篇超时 5 分钟，失败或超时只影响这一篇
+async function ocrOne(b, f) {
+  f.status = 'ocr'; f.error = '';
+  try {
+    const dir = path.join(UPLOAD_DIR, b.id);
+    fs.mkdirSync(dir, { recursive: true });
+    const searchable = path.join(dir, f.id + '.ocr.pdf');
+    let reason = 'OCR 后仍未取得足够正文';
+    if (await recognize(f.path, searchable)) {
+      const parsed = await parsePdf(await fs.promises.readFile(searchable));
+      if (parsed.ok && parsed.numPages === f.parse.numPages) {
+        f.path = searchable; f.parse = parsed; f.index = indexDoc(parsed.pages);
+        return true;
+      }
+    }
+    f.status = 'unparseable'; f.error = reason;
+  } catch (err) {
+    f.status = 'unparseable';
+    if (err && err.timeout) { f.ocrTimeout = true; f.error = 'OCR 超过 5 分钟，已跳过'; }
+    else f.error = err && err.message ? err.message : 'OCR 失败';
+  } finally { f.ocrDone = true; f.needOcr = false; }
+  return false;
+}
+
+async function processOne(b, f) {
+  if (f.needOcr && !(await ocrOne(b, f))) return;
+  await extractOne(b, f);
 }
 
 async function runPool(items, worker, n) {
@@ -190,21 +218,26 @@ async function runPool(items, worker, n) {
 }
 
 // 开始前的同步检查（不含连通性测试）；返回错误信息或 null
-function checkStart(b) {
-  if (!validFiles(b).length) return MSG_NO_DOCS; // AC-31
+// cfgIn：公网模式下本任务的配置（作者或访客），缺省时用 cfgOf(b)
+// ocr：用户在上传页勾选了「对扫描版 PDF 启用 OCR」（AC-38），服务器不可用时忽略
+function checkStart(b, cfgIn, ocr) {
+  if (!validFiles(b).length && !(ocr && ocrFiles(b).length)) return MSG_NO_DOCS; // AC-31
   if (b.stage !== 'upload') return '这一批已经开始分析了';
-  const cfg = llm.activeConfig();
-  if (cfg.provider !== 'mock' && !cfg.apiKey) return '还没有填写 API key，请先到设置页填写';
+  const cfg = cfgIn || cfgOf(b);
+  if (!llm.isMock() && cfg.provider !== 'mock' && !cfg.apiKey) return '还没有填写 API key，请先到设置页填写';
   return null;
 }
 
-function startBatch(b) {
-  const err = checkStart(b);
+function startBatch(b, cfgIn, ocr) {
+  const err = checkStart(b, cfgIn, ocr);
   if (err) return { error: err };
-  const vf = validFiles(b);
+  if (cfgIn) b.llm = cfgIn;
+  const toOcr = new Set(ocr ? ocrFiles(b) : []);
+  toOcr.forEach((f) => { f.needOcr = true; });
+  const vf = b.files.filter((f) => (f.parse && f.parse.ok) || toOcr.has(f)); // 按上传顺序分批；OCR 也在任务内执行，计入并发
   b.stage = 'running';
   b.estimate = estimate(b);
-  vf.forEach((f, i) => { f.status = 'queued'; f.chunk = Math.floor(i / CHUNK_SIZE) + 1; });
+  vf.forEach((f, i) => { f.status = 'queued'; f.error = ''; f.chunk = Math.floor(i / CHUNK_SIZE) + 1; });
   const chunks = [];
   for (let i = 0; i < vf.length; i += CHUNK_SIZE) chunks.push(vf.slice(i, i + CHUNK_SIZE));
   b.chunk = { index: 0, total: chunks.length };
@@ -212,18 +245,19 @@ function startBatch(b) {
     // 逐批抽取（每批 10 篇，批内并发），全部完成后合并证据做一次跨篇综合
     for (let k = 0; k < chunks.length; k++) {
       b.chunk.index = k + 1;
-      await runPool(chunks[k], (f) => extractOne(b, f), CONCURRENCY);
+      await runPool(chunks[k], (f) => processOne(b, f), CONCURRENCY);
     }
     b.docsVersion++;
     await maybeSynthesize(b);
-  })().catch((e) => { b.synthError = settingsStore.scrub(e.message); b.stage = 'done'; });
+  })().catch((e) => { b.synthError = settingsStore.scrub(e.message, null, keysOf(b)); b.stage = 'done'; b.llm = null; });
   return { ok: true };
 }
 
-async function retryFile(b, fid) {
+async function retryFile(b, fid, cfgIn) {
   const f = b.files.find((x) => x.id === fid);
   if (!f) return { error: '找不到这篇文献' };
   if (f.status !== 'failed') return { error: '只有失败的文献可以重试' };
+  if (cfgIn) b.llm = cfgIn;
   f.status = 'queued';
   if (b.stage === 'done') b.stage = 'running';
   (async () => {
@@ -236,12 +270,13 @@ async function retryFile(b, fid) {
 
 // ---------- 跨篇综合 ----------
 function allSettled(b) {
+  if (b.files.some((f) => f.needOcr)) return false; // 还有待 OCR 或 OCR 中的文献
   return validFiles(b).every((f) => f.status === 'done' || f.status === 'failed');
 }
 
 async function maybeSynthesize(b) {
   if (!allSettled(b) || b.synthRunning) return;
-  if (b.synthVersion === b.docsVersion && b.results) { b.stage = 'done'; return; }
+  if (b.synthVersion === b.docsVersion && b.results) { b.stage = 'done'; b.llm = null; return; }
   b.synthRunning = true;
   try {
     while (b.synthVersion !== b.docsVersion) {
@@ -252,6 +287,7 @@ async function maybeSynthesize(b) {
   } finally {
     b.synthRunning = false;
     b.stage = allSettled(b) ? 'done' : 'running';
+    if (b.stage === 'done') b.llm = null; // 任务结束即从内存清除本任务的配置（含访客 key）
   }
 }
 
@@ -344,17 +380,18 @@ async function synthesize(b) {
     const r = await llm.callJSON({
       kind: 'synth', system: prompts.SYNTH_SYSTEM, user, validate: validateSynth,
       mockInput: input
-    }, (u, m) => addUsage(b, u, m));
+    }, (u, m) => addUsage(b, u, m), b.llm || undefined);
     const out = filterSynth(r.data, input.docs, input.evidence);
     b.results = Object.assign(base, out, { notice: out.gaps.length ? '' : 'no_gaps' });
   } catch (e) {
-    b.synthError = settingsStore.scrub(e && e.message ? e.message : String(e));
+    b.synthError = settingsStore.scrub(e && e.message ? e.message : String(e), null, keysOf(b));
     b.results = Object.assign(base, { notice: 'synth_failed' });
   }
 }
 
-async function retrySynth(b) {
+async function retrySynth(b, cfgIn) {
   if (!allSettled(b) || b.synthRunning) return { error: '文献还没有全部处理完' };
+  if (cfgIn) b.llm = cfgIn;
   b.docsVersion++;
   maybeSynthesize(b).catch(() => {});
   return { ok: true };
@@ -381,8 +418,10 @@ function verifyStats(b) {
 }
 
 // 服务启动时删除 data/uploads 中超过 7 天的文件，并移除因此变空的批次目录（AC-32）
-function cleanupUploads(now) {
+// maxAge 缺省为 7 天；公网模式下传入 24 小时（AC-36）
+function cleanupUploads(now, maxAge) {
   const t = now || Date.now();
+  const UPLOAD_MAX_AGE_MS = maxAge || UPLOAD_MAX_AGE;
   let removed = 0;
   let entries = [];
   try { entries = fs.readdirSync(UPLOAD_DIR, { withFileTypes: true }); } catch (_) { return 0; }
@@ -402,6 +441,20 @@ function cleanupUploads(now) {
   return removed;
 }
 
+// 公网模式：批次创建超过 maxAge 且未在运行时从内存移除，之后访问返回 404（AC-36）
+function expireBatches(maxAge, now) {
+  const t = now || Date.now();
+  let n = 0;
+  for (const [id, b] of batches) {
+    if (t - b.createdAt > maxAge && !isActive(b)) { batches.delete(id); n++; }
+  }
+  return n;
+}
+
+// 正在运行的分析任务（抽取或综合中）
+function isActive(b) { return b.stage === 'running' || b.stage === 'synthesizing' || b.synthRunning; }
+function activeCount() { let n = 0; for (const b of batches.values()) if (isActive(b)) n++; return n; }
+
 function progress(b) {
   const vf = validFiles(b);
   if (b.stage === 'upload' || !vf.length) return 0;
@@ -415,14 +468,15 @@ function progress(b) {
 function view(b) {
   return {
     id: b.id, stage: b.stage, isSample: b.isSample, progress: progress(b),
-    chunk: b.chunk, maxFiles: null, chunkSize: CHUNK_SIZE,
+    chunk: b.chunk, maxFiles: settingsStore.isPublic() ? PUBLIC_MAX_FILES : null, chunkSize: CHUNK_SIZE,
     estimate: b.estimate, usage: b.usage, synthError: b.synthError,
     counted: countedFiles(b).length, validCount: validFiles(b).length, verify: verifyStats(b),
     marksNotice: b.marksNotice, synthCount: b.synthCount,
     files: b.files.map((f) => ({
       id: f.id, name: f.name, size: f.size, parseable: !!(f.parse && f.parse.ok),
       numPages: f.parse ? f.parse.numPages : 0, lang: f.parse ? f.parse.lang : '',
-      status: f.status, statusText: STATUS_TEXT[f.status], error: f.error,
+      status: f.status, statusText: f.status === 'unparseable' && f.ocrTimeout ? STATUS_OCR_TIMEOUT : STATUS_TEXT[f.status], error: f.error,
+      ocrCandidate: OCR_AVAILABLE && !!(f.noText && f.status === 'unparseable' && !f.ocrDone),
       verified: f.verified, dropped: f.dropped, card: f.card, chunk: f.chunk
     })),
     results: b.results, marks: b.marks
@@ -431,5 +485,6 @@ function view(b) {
 
 module.exports = {
   MAX_SIZE, CHUNK_SIZE, MSG_NO_DOCS, newBatch, getBatch, addFile, isPdfBuffer, startBatch, checkStart,
-  retryFile, retrySynth, setMark, view, filterSynth, STATUS_TEXT, hashOf, findDuplicate, countedFiles, verifyStats, cleanupUploads
+  retryFile, retrySynth, setMark, view, filterSynth, STATUS_TEXT, hashOf, findDuplicate, countedFiles, verifyStats, cleanupUploads,
+  expireBatches, isActive, activeCount, PUBLIC_MAX_FILES, MSG_TOO_MANY, OCR_AVAILABLE
 };

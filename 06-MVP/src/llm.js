@@ -88,8 +88,11 @@ function parseJSON(text) {
  * task: { kind: 'extract'|'synth', system, user, validate(data) -> 错误信息或 null, mockInput }
  * 返回 { data, usage: {input, output}, model }
  */
-async function callJSON(task, onUsage) {
-  const base = activeConfig();
+// cfgIn：本任务使用的配置（公网模式下为作者配置或访客配置，只在内存中）；缺省时读当前设置
+// LLM_PROVIDER=mock 时一律走模拟模型
+async function callJSON(task, onUsage, cfgIn) {
+  let base = cfgIn || activeConfig();
+  if (isMock()) base = Object.assign({}, base, { provider: 'mock' });
   const cfg = Object.assign({}, base, { model: modelFor(base, task.kind) });
   if (cfg.provider === 'mock') {
     const r = await mock.run(task.kind, task.mockInput);
@@ -130,12 +133,13 @@ function friendlyError(e, cfg) {
   if (status === 401 || status === 403) msg = `${name} 拒绝了请求：API key 无效或没有权限，请到设置页检查 key`;
   else if (status === 404) msg = `${name} 返回 404：模型名「${cfg.model}」不存在，或 API 地址填写有误`;
   else if (status === 429) msg = `${name} 返回 429：请求太频繁或账户额度不足，请稍后重试`;
-  else if (status === 400) msg = `${name} 返回 400：请求参数被拒绝（${(e && e.message) || ''}），请检查模型名`;
+  // 公网模式下不拼接上游原文（可能回显 key 片段，S1），只给中文分类提示
+  else if (status === 400) msg = settingsStore.isPublic() ? `${name} 返回 400：请求参数被拒绝，请检查模型名` : `${name} 返回 400：请求参数被拒绝（${(e && e.message) || ''}），请检查模型名`;
   else if (status && status >= 500) msg = `${name} 服务端出错（${status}），请稍后重试`;
   else if (e && (e.name === 'APIConnectionTimeoutError' || /timed? ?out/i.test(e.message || ''))) msg = `连接 ${name} 超时：请检查网络或代理；国内网络通常需要在「API 地址」里填写可用的代理地址`;
   else if (e && (e.name === 'APIConnectionError' || /connect|ENOTFOUND|ECONNREFUSED|ECONNRESET|fetch failed|network/i.test(e.message || ''))) msg = `连不上 ${name}：请检查网络或代理；国内网络通常需要在「API 地址」里填写可用的代理地址`;
-  else msg = `${name} 调用失败：${(e && e.message) || '未知错误'}`;
-  return settingsStore.scrub(msg);
+  else msg = settingsStore.isPublic() ? `${name} 调用失败${status ? `（${status}）` : ''}，请稍后重试` : `${name} 调用失败：${(e && e.message) || '未知错误'}`;
+  return settingsStore.scrub(msg, null, [cfg && cfg.apiKey]); // 访客 key 也一并抹掉
 }
 
 // 设置页的连通性测试：抽取模型和综合模型各测一次（两者相同时只测一次）

@@ -12,7 +12,13 @@
   const MSG_NO_DOCS = '没有可分析的文献';
   const CONFIRM_COST = 10; // 预估费用超过 ¥10 时二次确认（AC-26）
   const MSG_CANDIDATE = '候选，需要导师或查新确认'; // AC-28
-  const state = { batch: null, timer: null, tab: 'topics', theme: null };
+  const state = { batch: null, timer: null, tab: 'topics', theme: null, publicMode: false };
+  // 公网模式：访客自填的模型配置只保存在本浏览器 localStorage，随开始/重试请求发给服务器（AC-33）
+  const GUEST_STORE = 'gap-guest-llm';
+  function guestLLM() {
+    try { const o = JSON.parse(localStorage.getItem(GUEST_STORE) || 'null'); return o && typeof o === 'object' ? o : {}; } catch (_) { return {}; }
+  }
+  function llmBody() { return state.publicMode ? { llm: guestLLM() } : undefined; }
 
   function esc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -48,6 +54,9 @@
   // 不计「重复，已跳过」的文献（AC-29）
   function currentCount() { return state.batch ? state.batch.files.filter((f) => f.status !== 'duplicate').length : 0; }
   function validCount(b) { return b ? b.files.filter((f) => f.parseable).length : 0; }
+  // 勾选 OCR 时，将在开始分析后识别的扫描版篇数（AC-38）
+  function ocrOn() { return state.ocrAvailable && $('ocr-check').checked; }
+  function ocrCount(b) { return b && ocrOn() ? b.files.filter((f) => f.ocrCandidate).length : 0; }
   // 校验通过率（AC-27），数字直接取后端统计
   function verifyLine(v) {
     if (!v) return '';
@@ -84,7 +93,7 @@
     });
     if (!ok.length) { setMsg(upMsg, errors.join('\n'), 'error'); return; }
     const hasZip = ok.some((f) => /\.zip$/i.test(f.name));
-    setMsg(upMsg, `正在上传${hasZip ? '、解压' : ''}并解析 ${ok.length} 个文件……${hasZip ? '（如含扫描页，正在本机自动识别；请保留此页面）' : ''}`);
+    setMsg(upMsg, `正在上传${hasZip ? '、解压' : ''}并解析 ${ok.length} 个文件……`);
     // 逐个上传，单个文件被拒绝不影响其它文件
     for (const f of ok) {
       const fd = new FormData();
@@ -118,11 +127,12 @@
     } catch (e) { setMsg(upMsg, e.message, 'error'); }
   });
 
+  $('ocr-check').addEventListener('change', renderUpload);
   $('btn-clear').addEventListener('click', () => { stopPolling(); state.batch = null; renderUpload(); setMsg(upMsg, ''); });
 
   $('btn-start').addEventListener('click', async () => {
     const b = state.batch;
-    const n = validCount(b);
+    const n = validCount(b) + ocrCount(b);
     if (!b || !n) { setMsg(upMsg, MSG_NO_DOCS, 'error'); return; } // AC-31
     const cost = b.estimate ? b.estimate.cost : 0;
     if (cost > CONFIRM_COST && !window.confirm(`本次将分析 ${n} 篇文献，预估费用约 ¥${cost.toFixed(2)}，超过 ¥${CONFIRM_COST}。确定开始分析吗？`)) {
@@ -131,7 +141,7 @@
     $('btn-start').disabled = true;
     setMsg(upMsg, '正在测试连通性，通过后开始分析……'); // AC-31：服务端先测连通性，不通则不开始
     try {
-      state.batch = await api('POST', `/api/batches/${b.id}/start`);
+      state.batch = await api('POST', `/api/batches/${b.id}/start`, Object.assign({}, llmBody(), ocrOn() ? { ocr: true } : {}));
       setMsg(upMsg, '');
       location.hash = '#process';
       renderProcess();
@@ -166,7 +176,9 @@
     const dupCount = b.files.length - currentCount();
     $('estimate-box').classList.remove('hidden');
     const nChunks = Math.ceil(okCount / (b.chunkSize || 10));
-    $('estimate-box').innerHTML = `共 ${currentCount()} 篇，可解析 ${okCount} 篇${dupCount ? `（另有 ${dupCount} 份重复，已跳过，不计入篇数）` : ''}${nChunks > 1 ? `，将分 ${nChunks} 批抽取（每批 ${b.chunkSize || 10} 篇）` : ''}。${okCount ? costLine(b.estimate) : MSG_NO_DOCS + '。'}`;
+    const nOcr = ocrCount(b);
+    const ocrNote = nOcr ? `另有 ${nOcr} 篇扫描版将在开始分析后做 OCR（很慢：每篇可能需要数分钟），预估费用未计入。` : '';
+    $('estimate-box').innerHTML = `共 ${currentCount()} 篇，可解析 ${okCount} 篇${dupCount ? `（另有 ${dupCount} 份重复，已跳过，不计入篇数）` : ''}${nChunks > 1 ? `，将分 ${nChunks} 批抽取（每批 ${b.chunkSize || 10} 篇）` : ''}。${okCount ? costLine(b.estimate) : (nOcr ? '' : MSG_NO_DOCS + '。')}${ocrNote}`;
     $('btn-start').disabled = importing || !editable;
   }
 
@@ -222,12 +234,12 @@
   $('status-table').addEventListener('click', async (e) => {
     const id = e.target.dataset && e.target.dataset.retry;
     if (!id) return;
-    try { state.batch = await api('POST', `/api/batches/${state.batch.id}/files/${id}/retry`); renderProcess(); startPolling(); }
+    try { state.batch = await api('POST', `/api/batches/${state.batch.id}/files/${id}/retry`, llmBody()); renderProcess(); startPolling(); }
     catch (err) { alert(err.message); }
   });
   $('synth-error').addEventListener('click', async (e) => {
     if (e.target.id !== 'btn-resynth') return;
-    try { state.batch = await api('POST', `/api/batches/${state.batch.id}/synthesize`); renderProcess(); startPolling(); }
+    try { state.batch = await api('POST', `/api/batches/${state.batch.id}/synthesize`, llmBody()); renderProcess(); startPolling(); }
     catch (err) { alert(err.message); }
   });
   $('btn-goto-results').addEventListener('click', () => { location.hash = '#results'; });
@@ -394,9 +406,45 @@
     $('key-state').textContent = s.hasKey ? `已保存：${s.keyMasked}` : '尚未填写';
   }
 
+  // 公网模式（AC-33、AC-37）：设置页编辑的是访客自己的配置（存 localStorage），留空即使用作者提供的服务；样例按钮隐藏
+  function applyPublic(s) {
+    const pub = !!(s && s.publicMode);
+    state.publicMode = pub;
+    $('public-notice').classList.toggle('hidden', !pub);
+    document.querySelectorAll('#view-settings .local-only').forEach((el) => el.classList.toggle('hidden', pub));
+    $('btn-sample').classList.toggle('hidden', !(s && s.sampleAvailable));
+    // OCR 选项只在服务器开启且可用时显示，默认不勾选（AC-38 ②③）
+    state.ocrAvailable = !!(s && s.ocrAvailable);
+    $('ocr-option').classList.toggle('hidden', !state.ocrAvailable);
+    if (!state.ocrAvailable) $('ocr-check').checked = false;
+    if (pub && !form.provider.querySelector('option[value=""]')) {
+      const o = document.createElement('option');
+      o.value = ''; o.textContent = '默认（作者提供的服务）';
+      form.provider.insertBefore(o, form.provider.firstChild);
+    }
+    return pub;
+  }
+
+  function fillGuest() {
+    const g = guestLLM();
+    form.provider.value = g.provider === 'claude' || g.provider === 'openai' ? g.provider : '';
+    form.apiKey.value = g.apiKey || '';
+    form.extractModel.value = g.extractModel || '';
+    form.synthModel.value = g.synthModel || '';
+    form.baseURL.value = g.baseURL || '';
+    form.apiKey.placeholder = '留空则使用作者提供的服务';
+    form.extractModel.placeholder = form.synthModel.placeholder = '留空用默认模型（只在填写你自己的 key 时生效）';
+    form.baseURL.placeholder = '留空用默认地址；修改后必须填写你自己的 key';
+    $('key-state').textContent = g.apiKey ? '已保存在本浏览器（不会保存到服务器）' : '未填写，使用作者提供的服务';
+  }
+  function guestForm() {
+    return { provider: form.provider.value, apiKey: form.apiKey.value.trim(), extractModel: form.extractModel.value.trim(), synthModel: form.synthModel.value.trim(), baseURL: form.baseURL.value.trim() };
+  }
+
   async function loadSettings() {
     try {
       settings = await api('GET', '/api/settings');
+      if (applyPublic(settings)) { fillGuest(); return; }
       form.provider.value = settings.provider;
       fillProvider();
     } catch (e) { setMsg($('settings-msg'), e.message, 'error'); }
@@ -409,9 +457,17 @@
     return body;
   }
 
-  form.provider.addEventListener('change', fillProvider);
+  form.provider.addEventListener('change', () => { if (!state.publicMode) fillProvider(); });
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
+    if (state.publicMode) {
+      const g = guestForm();
+      if (Object.values(g).some((v) => v)) localStorage.setItem(GUEST_STORE, JSON.stringify(g));
+      else localStorage.removeItem(GUEST_STORE);
+      fillGuest();
+      setMsg($('settings-msg'), g.apiKey ? '已保存到你的浏览器，之后的分析将使用你自己的 key。' : '已保存。将使用作者提供的模型服务。', 'ok');
+      return;
+    }
     try {
       settings = await api('POST', '/api/settings', formBody());
       fillProvider();
@@ -421,10 +477,11 @@
   $('btn-test').addEventListener('click', async () => {
     setMsg($('settings-msg'), '正在测试连通性……');
     try {
-      const r = await api('POST', '/api/settings/test', formBody());
+      const r = await api('POST', '/api/settings/test', state.publicMode ? { llm: guestForm() } : formBody());
       setMsg($('settings-msg'), r.message, r.ok ? 'ok' : 'error');
     } catch (err) { setMsg($('settings-msg'), err.message, 'error'); }
   });
 
+  api('GET', '/api/settings').then(applyPublic).catch(() => {});
   route();
 })();

@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# 在 GitHub Codespaces 中以公网模式启动 06-MVP。
+# 作者 key 等配置来自仓库的 Codespaces secrets（ANTHROPIC_API_KEY、LLM_PROVIDER、LLM_BASE_URL、EXTRACT_MODEL、SYNTH_MODEL），不写在代码里。
+cd "$(dirname "$0")/../06-MVP" || exit 1
+if curl -s -o /dev/null http://127.0.0.1:3100/; then echo "服务已在运行"; exit 0; fi
+mkdir -p /tmp/gap-public
+PUBLIC_MODE=1 PORT=3100 DATA_DIR=/tmp/gap-public \
+DAILY_BUDGET_CNY="${DAILY_BUDGET_CNY:-50}" MAX_CONCURRENT_JOBS="${MAX_CONCURRENT_JOBS:-2}" \
+setsid nohup node server.js > /tmp/gap-public.log 2>&1 < /dev/null &
+echo "已启动：端口 3100，日志 /tmp/gap-public.log"
