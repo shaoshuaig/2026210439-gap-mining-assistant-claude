@@ -1,6 +1,6 @@
 {
   "name": "AI 缺口挖掘助手（公网演示，Claude 版）",
-  "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
+  "image": "mcr.microsoft.com/devcontainers/javascript-node:24",
   "postCreateCommand": "cd 06-MVP && npm ci --no-audit --no-fund",
   "postStartCommand": "bash .devcontainer/start-public.sh",
   "forwardPorts": [
