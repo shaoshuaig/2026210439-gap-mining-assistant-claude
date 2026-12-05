@@ -3,8 +3,18 @@
   "image": "mcr.microsoft.com/devcontainers/javascript-node:20",
   "postCreateCommand": "cd 06-MVP && npm ci --no-audit --no-fund",
   "postStartCommand": "bash .devcontainer/start-public.sh",
-  "forwardPorts": [3100],
+  "forwardPorts": [
+    3100
+  ],
   "portsAttributes": {
-    "3100": { "label": "AI 缺口挖掘助手（公网模式）", "onAutoForward": "silent" }
+    "3100": {
+      "label": "AI 缺口挖掘助手（公网模式）",
+      "onAutoForward": "silent"
+    }
+  },
+  "features": {
+    "ghcr.io/devcontainers/features/sshd:1": {
+      "version": "latest"
+    }
   }
 }
