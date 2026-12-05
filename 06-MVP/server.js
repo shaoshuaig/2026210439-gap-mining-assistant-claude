@@ -127,11 +127,19 @@ function fixName(n) {
   try { const s = Buffer.from(n, 'latin1').toString('utf8'); return s.includes('�') ? n : s; } catch (_) { return n; }
 }
 
+const importingBatches = new Set();
 async function addUploaded(b, files) {
+  if (importingBatches.has(b.id)) return { error: '正在导入其他文件，请稍后重试' };
+  importingBatches.add(b.id);
+  try { return await importFiles(b, files); }
+  finally { importingBatches.delete(b.id); }
+}
+
+async function importFiles(b, files) {
   const rejected = [];
   const valid = [];
   for (const f of files || []) {
-    const name = fixName(f.originalname);
+    const name = f.decodedName || fixName(f.originalname);
     if (/\.zip$/i.test(name)) {
       // zip：解出其中全部 PDF（AC-23）；zip 整体损坏或超限时整包拒绝，不影响服务
       if (!zip.isZipBuffer(f.buffer)) { rejected.push({ name, error: 'zip 文件已损坏或不是 zip 格式，无法解压' }); continue; }
@@ -154,6 +162,17 @@ async function addUploaded(b, files) {
   for (const v of valid) await pipeline.addFile(b, v);
   return { rejected };
 }
+
+app.use('/api/uploads', require('./src/chunk-upload')({
+  maxZip: zip.MAX_ZIP_SIZE,
+  maxPdf: pipeline.MAX_SIZE,
+  async importFile(id, name, buffer) {
+    const b = id ? pipeline.getBatch(id) : pipeline.newBatch();
+    if (!b || b.stage !== 'upload') return { error: '任务不存在或已开始分析，请重新选择文件' };
+    const r = await addUploaded(b, [{ decodedName: name, buffer, size: buffer.length }]);
+    return { ...r, batch: pipeline.view(b) };
+  }
+}));
 
 // 新建一批（可同时上传文件）
 app.post('/api/batches', uploadHandler, async (req, res) => {
@@ -249,6 +268,7 @@ app.get('/api/batches/:id', (req, res) => {
 
 app.post('/api/batches/:id/start', async (req, res) => {
   const b = withBatch(req, res); if (!b) return;
+  if (importingBatches.has(b.id)) return res.status(409).json({ error: '文件正在导入，请稍候' });
   // 先做同步检查（含「没有可分析的文献」），再测连通性，不通则不开始（AC-31）
   const g = await llmFor(req);
   if (g.error) return res.status(400).json({ error: g.error });

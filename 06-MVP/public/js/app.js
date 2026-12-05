@@ -33,7 +33,7 @@
     const res = await fetch(url, opt);
     let data = null;
     try { data = await res.json(); } catch (_) { data = {}; }
-    if (!res.ok) { const err = new Error(data.error || ('请求失败（' + res.status + '）')); err.data = data; throw err; }
+    if (!res.ok) { const err = new Error(data.error || ('请求失败（' + res.status + '）')); err.data = data; err.status = res.status; throw err; }
     return data;
   }
 
@@ -78,6 +78,52 @@
     }
   }
 
+  async function uploadControl(method, url) {
+    for (let attempt = 1; ; attempt++) {
+      try { return await api(method, url); }
+      catch (e) {
+        if (attempt >= 3 || (e.status && e.status < 500)) throw e;
+        await new Promise(resolve => setTimeout(resolve, attempt * 500));
+      }
+    }
+  }
+
+  async function uploadChunks(file) {
+    const u = await api('POST', '/api/uploads', { name: file.name, size: file.size, batchId: state.batch?.id });
+    const url = '/api/uploads/' + u.id;
+    let chunkSize = u.chunkSize;
+    for (let offset = 0; offset < file.size;) {
+      const end = Math.min(offset + chunkSize, file.size);
+      const body = file.slice(offset, end, 'application/octet-stream');
+      setMsg(upMsg, `正在上传 ${file.name}（${Math.floor(offset / file.size * 100)}%）`);
+      let retrySmaller = false;
+      for (let attempt = 1; ; attempt++) {
+        try {
+          const reply = await api('PUT', url + '/' + offset, body, true);
+          if (reply.offset !== end) throw new Error('上传位置不一致，请重新选择文件');
+          break;
+        } catch (e) {
+          if (e.status === 409 && e.data.offset === end) break;
+          if (e.status === 413 && chunkSize > 256 * 1024) {
+            chunkSize = Math.floor(chunkSize / 2);
+            retrySmaller = true;
+            break;
+          }
+          if (attempt >= 3 || (e.status && e.status < 500)) throw e;
+          await new Promise(resolve => setTimeout(resolve, 500 * attempt));
+        }
+      }
+      if (!retrySmaller) offset = end;
+    }
+    setMsg(upMsg, `${file.name} 已上传，正在解析文献……`);
+    await uploadControl('POST', url + '/finish');
+    for (;;) {
+      const reply = await uploadControl('GET', url);
+      if (reply.status === 'done') return reply.result;
+      await new Promise(resolve => setTimeout(resolve, 1000));
+    }
+  }
+
   async function importSelection(list) {
     const files = Array.from(list || []);
     if (!files.length) return;
@@ -100,7 +146,16 @@
       fd.append('files', f, f.name);
       try {
         const url = state.batch ? `/api/batches/${state.batch.id}/files` : '/api/batches';
-        const r = await api('POST', url, fd, true);
+        let r;
+        if (f.size > 4 * 1024 * 1024) r = await uploadChunks(f);
+        else {
+          try { r = await api('POST', url, fd, true); }
+          catch (e) {
+            if (e.status !== 413) throw e;
+            r = await uploadChunks(f);
+          }
+        }
+        if (r.error) throw Object.assign(new Error(r.error), { data: r });
         state.batch = r.batch;
         (r.rejected || []).forEach((x) => errors.push(`${x.name}：${x.error}`));
       } catch (e) {
