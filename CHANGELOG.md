@@ -12,9 +12,9 @@
 AI使用报告.md    v0.1    2026-11-29    —（新建，无上一版）
 03-竞品分析报告.md    v0.1    2026-11-29    —（新建，无上一版）
 04-PRD.md    v0.3    2026-11-29    versions/04-PRD_v0.2_1129.md
-05-原型/prototype.html    v0.2    2026-12-05    versions/prototype_v0.1_1205.html
-05-原型/问题记录表.md    v0.3    2026-12-05    versions/问题记录表_v0.1_1205.md（实为外部改写后的 v0.2）
-CHANGELOG.md    v0.16    2026-12-05    versions/CHANGELOG_v0.14_1205.md
+05-原型/prototype.html    v0.3    2026-12-05    versions/prototype_v0.2_1205.html
+05-原型/问题记录表.md    v0.4    2026-12-05    versions/问题记录表_v0.3_1205.md
+CHANGELOG.md    v0.17    2026-12-05    versions/CHANGELOG_v0.16_1205.md
 变更记录格式
 v<号> — YYYY-MM-DD HH:MM
 变更文件：
@@ -202,3 +202,9 @@ v0.2（05-原型/prototype.html）、v0.3（05-原型/问题记录表.md）— 2
 变更原因：用户试用反馈「目前只支持解析 10 篇 pdf」
 对应 dialog.md 记录：[2026-12-05 11:34] — | 方案选型 | 用户选择
 回滚方法：从 versions/ 复制 prototype_v0.1_1205.html、问题记录表_v0.1_1205.md 回 05-原型/，去掉版本与日期后缀
+
+v0.3（prototype.html）、v0.4（问题记录表.md）、v0.17（CHANGELOG.md）— 2026-12-05 12:44
+变更文件：prototype.html（去掉顶部 showcase 链接，说明改为「真实分析请在本机运行 06-MVP」）；问题记录表.md（按 Claude 版事实重写为 05-01~05-03，删除与本作业无关的 AI-MEM、外部 OCR PR、汇报安排等内容）
+变更原因：用户「这个跟这次作业没关系 你完善下，还有readme 按照你的版本提交就好」
+对应 dialog.md 记录：[2026-12-05 12:44] — | 范围变更 | Claude 版纯化
+回滚方法：从 versions/ 复制 prototype_v0.2_1205.html、问题记录表_v0.3_1205.md 回 05-原型/，去掉版本与日期后缀
