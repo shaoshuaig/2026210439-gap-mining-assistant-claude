@@ -1,11 +1,11 @@
 # 2026210439-苟少帅-AI 缺口挖掘助手
 
-> **本分支 `claude-version` 是 Claude Code 主会话维护的版本**：原型 v0.2（ZIP 列出真实文件名，最多 60 篇，按每批 10 篇自动分批）、MVP v0.3、问题记录 05-04。`main` 分支是 Codex 维护的版本（原型最多 200 篇）。两个分支内容不同，互不覆盖。
+> **本仓库是 Claude Code 主会话维护的版本**：原型 v0.2（ZIP 列出真实文件名，最多 60 篇，按每批 10 篇自动分批）、MVP v0.3、问题记录 05-04。另有 Codex 维护的版本（原型最多 200 篇）：<https://github.com/shaoshuaig/2026210439-gap-mining-assistant>
 
 清华 MEM「研究生 AI 开发实践」课程作业。工具面向工程管理硕士研究生：上传 PDF 或 zip 文献包后，它会抽取证据、找出研究缺口，再给出带证据的选题建议。每条证据都能点回 PDF 原句，并在原文中高亮。
 
-- **在线验收作业（导入自己的 ZIP 或 PDF）**：<https://shaoshuaig.github.io/2026210439-gap-mining-assistant/>。每次选择一个 ZIP，浏览器逐篇处理子目录中的 PDF，空文字页使用本机中英文 OCR，无需 API key。最多保留 200 篇，重复件和异常文件分别提示。
-- **在线体验交互原型**：<https://shaoshuaig.github.io/2026210439-gap-mining-assistant/05-原型/prototype.html>
+- **在线验收作业（导入自己的 ZIP 或 PDF）**：<https://shaoshuaig.github.io/2026210439-gap-mining-assistant-claude/>。每次选择一个 ZIP，浏览器逐篇处理子目录中的 PDF，空文字页使用本机中英文 OCR，无需 API key。最多保留 200 篇，重复件和异常文件分别提示。
+- **在线体验交互原型**：<https://shaoshuaig.github.io/2026210439-gap-mining-assistant-claude/05-原型/prototype.html>
 - **运行完整版 MVP**：需要在本机运行，并自备 API key，见下文。
 
 ## 目录（按讲义附录 A 的交付清单）
