@@ -2,6 +2,7 @@
 
 清华 MEM「研究生 AI 开发实践」课程作业（Claude Code 版）。工具面向工程管理硕士研究生：上传 PDF 或 ZIP 文献包后，它会抽取证据、找出研究缺口，再给出带证据的选题建议。每条证据都能点回 PDF 原句，并在原文中高亮。
 
+- **作业源码与过程材料**：[Claude Code 版作业仓库](https://github.com/shaoshuaig/2026210439-gap-mining-assistant-claude/tree/main)
 - **在线体验交互原型**：<https://shaoshuaig.github.io/2026210439-gap-mining-assistant-claude/05-原型/prototype.html>（静态原型，用示例数据演示流程；选择 ZIP 时会列出其中的真实文件名，不解析正文）
 - **运行完整版 MVP**：需要在本机运行，并自备 API key，见下文。
 
@@ -37,3 +38,11 @@ LLM_PROVIDER=mock npm start    # 没有 key 时，用模拟模型体验全部流
 - `06-MVP/src/scan.cjs` 和 `scan.swift`（本机 OCR）是另一个并行会话加入的，不在已批准的计划内，未经测试。
 - 交互原型 v0.3 和试用记录见 `05-原型/`，问题记录表已记录 3 条，每条都有修改方案和修改后版本。
 - 样例文献 PDF 因版权原因未放入本仓库，请自备。
+
+## 课程成果在 AIMEM 的应用
+
+课程成果已用于 AIMEM 内测产品，提供 Web、macOS 和 Windows 入口，公测日期待定。[官网](https://ai.thumem.cn/home/) · [工作台](https://ai.thumem.cn/app/)
+
+AIMEM 产品的 GitHub 仓库目前为私有，工作台仅向受邀用户开放。本作业仓库公开，老师和助教可直接查看下方截图：PR #734 已合入，学生可从 PDF 或 ZIP 整理选题线索，按页核对引用。
+
+![AIMEM PR 734 已合入，截图展示学生文献选题工作台及带页码的原文依据](过程证据/AIMEM-PR734.png)
