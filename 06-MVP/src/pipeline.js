@@ -128,7 +128,7 @@ function estimate(b) {
 function addUsage(b, usage, model) {
   b.usage.input += usage.input || 0;
   b.usage.output += usage.output || 0;
-  b.usage.cost = Math.round((b.usage.cost + pricing.costCNY(model, usage.input || 0, usage.output || 0)) * 100) / 100;
+  b.usage.cost = Math.round((b.usage.cost + pricing.costCNY(model, usage.input || 0, usage.output || 0, usage.cachedInput || 0)) * 100) / 100;
 }
 
 // ---------- 逐篇抽取 ----------

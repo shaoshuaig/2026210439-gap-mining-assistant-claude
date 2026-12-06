@@ -2,7 +2,7 @@
 
 清华 MEM「研究生 AI 开发实践」课程作业（Claude Code 版）。工具面向工程管理硕士研究生：上传 PDF 或 ZIP 文献包后，它会抽取证据、找出研究缺口，再给出带证据的选题建议。每条证据都能点回 PDF 原句，并在原文中高亮。
 
-- **[在线运行完整版 MVP](https://gap-demo-g4r6rrj9jjq3wrxx-3100.app.github.dev/)**。可直接导入带文字层的 PDF 或 ZIP，使用作者配置的模型。建议初次选择两篇相关文献，分析后打开证据原页，再导出选题笔记。公网版关闭 OCR，扫描件请先做文字识别。Codespace 空闲 4 小时会休眠，届时请联系作者恢复。
+- **[在线运行完整版 MVP](https://gap-demo-g4r6rrj9jjq3wrxx-3100.app.github.dev/)**。可直接导入带文字层的 PDF 或 ZIP，默认使用 DeepSeek `deepseek-v4.1-flash-1017` 抽取证据并综合选题。建议初次选择两篇相关文献，分析后打开证据原页，再导出选题笔记。公网版关闭 OCR，扫描件请先做文字识别。Codespace 空闲 4 小时会休眠，届时请联系作者恢复。
 - **作业源码与过程材料**：[Claude Code 版作业仓库](https://github.com/shaoshuaig/2026210439-gap-mining-assistant-claude/tree/main)
 - **在线体验交互原型**：<https://shaoshuaig.github.io/2026210439-gap-mining-assistant-claude/05-原型/prototype.html>（静态原型，用示例数据演示流程；选择 ZIP 时会列出其中的真实文件名，不解析正文）
 - **本机运行**：使用 Node.js 24 或更高版本，按下文配置自己的模型服务。

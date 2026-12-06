@@ -69,7 +69,7 @@ async function rawCall(cfg, system, user, effort) {
     });
     const text = (resp.choices && resp.choices[0] && resp.choices[0].message && resp.choices[0].message.content) || '';
     const u = resp.usage || {};
-    return { text, usage: { input: u.prompt_tokens || 0, output: u.completion_tokens || 0 } };
+    return { text, usage: { input: u.prompt_tokens || 0, output: u.completion_tokens || 0, cachedInput: u.prompt_tokens_details?.cached_tokens ?? u.prompt_cache_hit_tokens ?? 0 } };
   }
   throw new Error('未知的服务商');
 }

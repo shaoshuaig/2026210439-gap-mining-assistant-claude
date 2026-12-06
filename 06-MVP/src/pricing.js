@@ -2,6 +2,7 @@
 const USD_TO_CNY = 7.2;
 
 const PRICES = [
+  { match: /^deepseek-v4\.1-flash-1017$/i, input: 0.3, output: 1.2, cachedInput: 0.006 },
   { match: /opus/i, input: 4, output: 20 },
   { match: /sonnet/i, input: 2, output: 10 },
   { match: /haiku/i, input: 0.1, output: 0.5 },
@@ -15,9 +16,10 @@ function priceOf(model) {
   return FALLBACK;
 }
 
-function costCNY(model, inputTokens, outputTokens) {
+function costCNY(model, inputTokens, outputTokens, cachedInputTokens = 0) {
   const p = priceOf(model);
-  const usd = (inputTokens * p.input + outputTokens * p.output) / 1e6;
+  const cached = p.cachedInput == null ? 0 : Math.min(inputTokens, Math.max(0, cachedInputTokens));
+  const usd = ((inputTokens - cached) * p.input + cached * (p.cachedInput ?? p.input) + outputTokens * p.output) / 1e6;
   return Math.round(usd * USD_TO_CNY * 100) / 100;
 }
 
